@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Validador de Video</title>
+    <style>
+        body {
+            font-family: "Segoe UI", sans-serif;
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #c9d6ff, #e2e2e2);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            background: white;
+            width: 95%;
+            max-width: 850px;
+            padding: 25px;
+            border-radius: 16px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+            animation: fadeIn 0.4s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px);} 
+            to { opacity: 1; transform: translateY(0);} 
+        }
+
+        h2 {
+            text-align: center;
+            font-size: 28px;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        button {
+            flex: 1;
+            padding: 14px;
+            border: none;
+            border-radius: 10px;
+            background: #4c74ff;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            transition: 0.25s;
+        }
+
+        button:hover {
+            background: #2d55e0;
+        }
+
+        #videoPreview {
+            width: 100%;
+            display: none;
+            margin-top: 15px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            display: none;
+            font-size: 15px;
+        }
+
+        .success { background: #d4f8d4; border-left: 6px solid #2ecc71; }
+        .error   { background: #ffd3d3; border-left: 6px solid #e74c3c; }
+
+        .gallery {
+            margin-top: 25px;
+            display: none;
+        }
+
+        .gallery video {
+            width: 180px;
+            margin: 10px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Validador de Video para Escaneo Corporal</h2>
+
+        <input type="file" id="videoInput" accept="video/*" />
+        <video id="videoPreview" controls></video>
+
+        <div class="buttons">
+            <button onclick="validateVideo()">Validar Video</button>
+            <button onclick="saveVideo()">Guardar Video</button>
+            <button onclick="showSavedVideos()">Ver Videos Guardados</button>
+        </div>
+
+        <div id="result" class="result"></div>
+
+        <div id="gallery" class="gallery">
+            <h3>Videos Guardados:</h3>
+            <div id="videosContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        const videoInput = document.getElementById("videoInput");
+        const videoPreview = document.getElementById("videoPreview");
+        const resultBox = document.getElementById("result");
+        const gallery = document.getElementById("gallery");
+        const videosContainer = document.getElementById("videosContainer");
+
+        let savedVideos = [];
+        let videoIsValid = false;
+
+        videoInput.addEventListener("change", () => {
+            const file = videoInput.files[0];
+            if (!file) return;
+
+            const url = URL.createObjectURL(file);
+            videoPreview.src = url;
+            videoPreview.style.display = "block";
+            videoIsValid = false;
+            resultBox.style.display = "none";
+        });
+
+        function validateVideo() {
+            const file = videoInput.files[0];
+            if (!file) return showResult("error", "Por favor sube un video.");
+
+            let errors = [];
+
+            const duration = videoPreview.duration;
+            if (duration < 3 || duration > 20) errors.push("El video debe durar entre 3 y 20 segundos.");
+
+            const width = videoPreview.videoWidth;
+            const height = videoPreview.videoHeight;
+            if (width < 480 || height < 640) errors.push("La resolución mínima permitida es 480x640.");
+
+            if (file.size > 50 * 1024 * 1024) errors.push("El archivo no debe superar los 50 MB.");
+
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(videoPreview, 0, 0, width, height);
+            const frame = ctx.getImageData(0, 0, width, height);
+
+            let avgBrightness = 0;
+            for (let i = 0; i < frame.data.length; i += 4) {
+                avgBrightness += (frame.data[i] + frame.data[i+1] + frame.data[i+2]) / 3;
+            }
+            avgBrightness /= (frame.data.length / 4);
+
+            if (avgBrightness < 60) errors.push("La iluminación es muy baja. Vuelve a grabar en un lugar más iluminado.");
+            if (avgBrightness > 220) errors.push("La iluminación es demasiado alta o está sobreexpuesta. Vuelve a grabarlo.");
+
+            if (errors.length > 0) {
+                videoIsValid = false;
+                return showResult(
+                    "error",
+                    "El video NO cumple con los requerimientos:<br><br>" +
+                    errors.join("<br>") +
+                    "<br><br><strong>Debes volver a grabar el video.</strong>"
+                );
+            }
+
+            videoIsValid = true;
+            showResult("success", "El video cumple con todos los requisitos y es válido para el escaneo.");
+        }
+
+        function saveVideo() {
+            if (!videoIsValid) {
+                return showResult("error", "No puedes guardar este video. Debes validar y asegurarte de que cumpla los requisitos.");
+            }
+
+            const file = videoInput.files[0];
+            if (!file) return showResult("error", "No hay video para guardar.");
+
+            const url = URL.createObjectURL(file);
+            savedVideos.push(url);
+
+            showResult("success", "Video válido guardado correctamente.");
+        }
+
+        function showSavedVideos() {
+            videosContainer.innerHTML = "";
+            if (savedVideos.length === 0) {
+                gallery.style.display = "block";
+                videosContainer.innerHTML = "<p>No hay videos guardados.</p>";
+                return;
+            }
+
+            savedVideos.forEach(v => {
+                const vid = document.createElement("video");
+                vid.src = v;
+                vid.controls = true;
+                videosContainer.appendChild(vid);
+            });
+
+            gallery.style.display = "block";
+        }
+
+        function showResult(type, msg) {
+            resultBox.className = `result ${type}`;
+            resultBox.innerHTML = msg;
+            resultBox.style.display = "block";
+        }
+    </script>
+</body>
+</html>
